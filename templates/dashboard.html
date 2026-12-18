@@ -20,9 +20,9 @@
         <small id="server-version"></small>
       </article>
       <article class="card">
-        <span class="eyebrow">DATENBANK</span>
+        <span class="eyebrow">DATENBANKEN</span>
         <strong class="metric" id="db-size">—</strong>
-        <small>PostgreSQL 18 Speicher</small>
+        <small id="database-count">0 Datenbanken</small>
       </article>
       <article class="card">
         <span class="eyebrow">BACKUPS</span>
@@ -31,21 +31,32 @@
       </article>
     </section>
 
+    <section class="card backup-card">
+      <div class="card-head">
+        <div><span class="eyebrow">PROJECT LIBRARIES</span><h2>Vorhandene Resolve-Datenbanken</h2></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Datenbank</th><th>Speicher</th></tr></thead>
+          <tbody id="database-list"><tr><td colspan="2">Lade Datenbanken…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="grid action-grid">
       <article class="card">
         <div class="card-head"><div><span class="eyebrow">BACKUPPLAN</span><h2>Nächste Sicherung</h2></div></div>
         <dl class="schedule">
-          <div><dt>Täglich</dt><dd id="next-daily">—</dd></div>
-          <div><dt>Monatlich</dt><dd id="next-monthly">—</dd></div>
-          <div><dt>Nächste automatische Löschung</dt><dd id="next-delete">—</dd></div>
+          <div><dt>Täglich (UTC)</dt><dd id="next-daily">—</dd></div>
+          <div><dt>Monatlich (UTC)</dt><dd id="next-monthly">—</dd></div>
         </dl>
-        <button id="backup-now" class="primary">Sofortiges Backup</button>
+        <button id="backup-now" class="primary">Alle Datenbanken sichern</button>
       </article>
 
       <article class="card">
         <div class="card-head"><div><span class="eyebrow">AUFBEWAHRUNG</span><h2>Einstellungen</h2></div></div>
         <form id="settings-form" class="settings-form">
-          <label>Backup-Zeit
+          <label>Backup-Zeit (UTC)
             <input id="backup-time" name="backup_time" type="time" required>
           </label>
           <label>Tägliche Backups
@@ -70,7 +81,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Typ</th><th>Datei</th><th>Erstellt</th><th>Größe</th><th>Aktionen</th></tr></thead>
+          <thead><tr><th>Typ</th><th>Datenbank</th><th>Datei</th><th>Erstellt (UTC)</th><th>Größe</th><th>Aktion</th></tr></thead>
           <tbody id="backup-list"><tr><td colspan="5">Keine Daten</td></tr></tbody>
         </table>
       </div>

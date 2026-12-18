@@ -8,11 +8,12 @@ function formatBytes(bytes) {
 }
 
 function formatDate(value) {
-  if (!value) return "Kein Kandidat";
+  if (!value) return "—";
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(value));
+    timeZone: "UTC",
+  }).format(new Date(value)) + " UTC";
 }
 
 function toast(message) {
@@ -39,10 +40,11 @@ async function loadStatus() {
   try {
     const data = await api("/api/status");
     if (!data) return;
-    $("status-dot").classList.toggle("ok", data.database.ok);
-    $("server-status").textContent = data.database.ok ? "Online" : "Nicht erreichbar";
-    $("server-version").textContent = data.database.version ? `PostgreSQL ${data.database.version}` : "Datenbankverbindung prüfen";
-    $("db-size").textContent = formatBytes(data.database.size);
+    $("status-dot").classList.add("ok");
+    $("server-status").textContent = "Online";
+    $("server-version").textContent = "PostgreSQL 18 Project Server";
+    $("db-size").textContent = formatBytes(data.databases.size);
+    $("database-count").textContent = `${data.databases.count} Datenbanken`;
     $("backup-size").textContent = formatBytes(data.backups.size);
     $("backup-count").textContent = `${data.backups.count} Sicherungen`;
     $("daily-count").textContent = data.backups.counts.daily;
@@ -50,33 +52,50 @@ async function loadStatus() {
     $("manual-count").textContent = data.backups.counts.manual;
     $("next-daily").textContent = formatDate(data.schedule.next_daily);
     $("next-monthly").textContent = formatDate(data.schedule.next_monthly);
-    $("next-delete").textContent = formatDate(data.schedule.next_delete);
     $("backup-time").value = data.settings.backup_time;
     $("daily-retention").value = data.settings.daily_retention;
     $("monthly-retention").value = data.settings.monthly_retention;
+    renderDatabases(data.databases.items);
     renderBackups(data.backups.items);
   } catch (error) {
+    $("status-dot").classList.remove("ok");
+    $("server-status").textContent = "Nicht erreichbar";
     toast(error.message);
   }
+}
+
+function renderDatabases(databases) {
+  const tbody = $("database-list");
+  if (!databases.length) {
+    tbody.innerHTML = '<tr><td colspan="2">Keine Resolve-Datenbanken gefunden</td></tr>';
+    return;
+  }
+  tbody.innerHTML = databases.map((database) => `
+    <tr>
+      <td>${escapeHtml(database.name)}</td>
+      <td>${formatBytes(database.size)}</td>
+    </tr>
+  `).join("");
 }
 
 function renderBackups(items) {
   const tbody = $("backup-list");
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="5">Noch keine Backups vorhanden</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6">Noch keine Backups vorhanden</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((item) => `
     <tr>
       <td><span class="tag ${item.type}">${item.type}</span></td>
+      <td>${escapeHtml(item.database)}</td>
       <td>${escapeHtml(item.name)}</td>
       <td>${formatDate(item.created)}</td>
       <td>${formatBytes(item.size)}</td>
       <td>
         <div class="actions">
-          <button type="button" onclick="downloadBackup('${encodeURIComponent(item.name)}')">Download</button>
-          <button type="button" onclick="restoreBackup('${encodeURIComponent(item.name)}')">Restore</button>
-          <button type="button" class="danger" onclick="deleteBackup('${encodeURIComponent(item.name)}')">Löschen</button>
+          <button type="button" data-action="download" data-name="${encodeURIComponent(item.name)}">Resolve</button>
+          ${item.sql_name ? `<button type="button" data-action="download" data-name="${encodeURIComponent(item.sql_name)}">SQL</button>` : ""}
+          <button type="button" data-action="restore" data-name="${encodeURIComponent(item.name)}">Restore</button>
         </div>
       </td>
     </tr>
@@ -89,38 +108,39 @@ function escapeHtml(value) {
   return div.innerHTML;
 }
 
-async function downloadBackup(encodedName) {
-  window.location.href = `/api/backups/${encodedName}`;
-}
-
-async function restoreBackup(encodedName) {
-  const name = decodeURIComponent(encodedName);
-  if (!confirm(`Datenbank mit „${name}“ wiederherstellen?\n\nDie Datenbank wird dabei überschrieben.`)) return;
-  try {
-    await api(`/api/backups/${encodedName}/restore`, { method: "POST" });
-    toast("Wiederherstellung abgeschlossen");
-  } catch (error) {
-    toast(error.message);
+$("backup-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  const name = decodeURIComponent(button.dataset.name);
+  if (button.dataset.action === "download") {
+    location.href = `/api/backups/${encodeURIComponent(name)}`;
+    return;
   }
-}
-
-async function deleteBackup(encodedName) {
-  const name = decodeURIComponent(encodedName);
-  if (!confirm(`„${name}“ löschen?`)) return;
+  const databaseName = window.prompt("Name der neuen Bibliothek:");
+  if (databaseName === null) return;
+  if (!databaseName.trim()) {
+    toast("Bitte einen Bibliotheksnamen eingeben.");
+    return;
+  }
+  if (!window.confirm(`Neue Bibliothek „${databaseName}“ mit diesem Backup erstellen?`)) return;
   try {
-    await api(`/api/backups/${encodedName}`, { method: "DELETE" });
-    toast("Backup gelöscht");
+    const data = await api(`/api/backups/${encodeURIComponent(name)}/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ database_name: databaseName }),
+    });
+    toast(`Neue Bibliothek „${data.database}“ erstellt`);
     await loadStatus();
   } catch (error) {
     toast(error.message);
   }
-}
+});
 
 $("backup-now").addEventListener("click", async (event) => {
   event.currentTarget.disabled = true;
   try {
     const data = await api("/api/backups", { method: "POST" });
-    toast(`Backup erstellt: ${data.name}`);
+    toast(`${data.count} Datenbanken gesichert`);
     await loadStatus();
   } catch (error) {
     toast(error.message);

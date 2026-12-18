@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
       PGDATA: /var/lib/postgresql/data
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${SERVER_IP:-0.0.0.0}:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +22,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${REGISTRY_IMAGE:-resolve-project-server}:${IMAGE_TAG:-latest}
+    image: ${WEB_IMAGE:-ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -33,12 +33,37 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-DaVinci}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      SESSION_SECRET: ${SESSION_SECRET:-change-this-session-secret}
+      SESSION_SECRET: ${SESSION_SECRET:-}
       DAILY_RETENTION: ${DAILY_RETENTION:-30}
       MONTHLY_RETENTION: ${MONTHLY_RETENTION:-12}
       BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      TZ: UTC
     ports:
       - "${WEB_PORT:-8080}:8080"
+    volumes:
+      - backups:/backups
+      - config:/config
+
+  backup:
+    image: ${WEB_IMAGE:-ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "backup_service.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-DaVinci}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      DAILY_RETENTION: ${DAILY_RETENTION:-30}
+      MONTHLY_RETENTION: ${MONTHLY_RETENTION:-12}
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      TZ: UTC
     volumes:
       - backups:/backups
       - config:/config
