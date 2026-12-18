@@ -1,0 +1,6 @@
+.env.local
+*.pyc
+__pycache__/
+.pytest_cache/
+backups/
+data/

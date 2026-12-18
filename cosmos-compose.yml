@@ -1,0 +1,53 @@
+name: resolve-project-server
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: DaVinci
+      POSTGRES_DB: postgres
+      PGDATA: /var/lib/postgresql/data
+    ports:
+      - target: 5432
+        published: 5432
+        protocol: tcp
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U postgres -d postgres
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  web:
+    image: ghcr.io/SCURVYST3V3/resolve-projekt-server-test:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: DaVinci
+      POSTGRES_DB: postgres
+      SESSION_SECRET: change-this-session-secret
+      DAILY_RETENTION: 30
+      MONTHLY_RETENTION: 12
+      BACKUP_TIME: "02:00"
+    ports:
+      - target: 8080
+        published: 8080
+        protocol: tcp
+    volumes:
+      - backups:/backups
+      - config:/config
+
+volumes:
+  postgres_data:
+  backups:
+  config:

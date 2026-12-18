@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resolve Project Server</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="resolve-mark">DVR</div>
+    <h1>Project Server</h1>
+    <p>Mit den PostgreSQL-Zugangsdaten anmelden</p>
+    {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+    <form method="post" autocomplete="off">
+      <label>Benutzername
+        <input name="username" type="text" required autofocus value="{{ request.form.username or '' }}">
+      </label>
+      <label>Passwort
+        <input name="password" type="password" required>
+      </label>
+      <button class="primary" type="submit">Anmelden</button>
+    </form>
+  </main>
+</body>
+</html>

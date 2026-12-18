@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resolve Project Server</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="resolve-mark small">DVR</span><span>Project Server</span></div>
+    <form method="post" action="/logout"><button class="ghost" type="submit">Abmelden</button></form>
+  </header>
+  <main>
+    <section class="grid status-grid">
+      <article class="card">
+        <span class="eyebrow">SERVERSTATUS</span>
+        <div class="status-line"><span id="status-dot" class="dot"></span><strong id="server-status">Wird geprüft…</strong></div>
+        <small id="server-version"></small>
+      </article>
+      <article class="card">
+        <span class="eyebrow">DATENBANK</span>
+        <strong class="metric" id="db-size">—</strong>
+        <small>PostgreSQL 18 Speicher</small>
+      </article>
+      <article class="card">
+        <span class="eyebrow">BACKUPS</span>
+        <strong class="metric" id="backup-size">—</strong>
+        <small id="backup-count">0 Sicherungen</small>
+      </article>
+    </section>
+
+    <section class="grid action-grid">
+      <article class="card">
+        <div class="card-head"><div><span class="eyebrow">BACKUPPLAN</span><h2>Nächste Sicherung</h2></div></div>
+        <dl class="schedule">
+          <div><dt>Täglich</dt><dd id="next-daily">—</dd></div>
+          <div><dt>Monatlich</dt><dd id="next-monthly">—</dd></div>
+          <div><dt>Nächste automatische Löschung</dt><dd id="next-delete">—</dd></div>
+        </dl>
+        <button id="backup-now" class="primary">Sofortiges Backup</button>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><span class="eyebrow">AUFBEWAHRUNG</span><h2>Einstellungen</h2></div></div>
+        <form id="settings-form" class="settings-form">
+          <label>Backup-Zeit
+            <input id="backup-time" name="backup_time" type="time" required>
+          </label>
+          <label>Tägliche Backups
+            <input id="daily-retention" name="daily_retention" type="number" min="1" max="365" required>
+          </label>
+          <label>Monatliche Backups
+            <input id="monthly-retention" name="monthly_retention" type="number" min="1" max="120" required>
+          </label>
+          <button class="secondary" type="submit">Speichern</button>
+        </form>
+      </article>
+    </section>
+
+    <section class="card backup-card">
+      <div class="card-head">
+        <div><span class="eyebrow">SICHERUNGEN</span><h2>Backup-Übersicht</h2></div>
+        <div class="counts">
+          <span>Manuell <b id="manual-count">0</b></span>
+          <span>Täglich <b id="daily-count">0</b></span>
+          <span>Monatlich <b id="monthly-count">0</b></span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Typ</th><th>Datei</th><th>Erstellt</th><th>Größe</th><th>Aktionen</th></tr></thead>
+          <tbody id="backup-list"><tr><td colspan="5">Keine Daten</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <div id="toast" role="status"></div>
+</body>
+</html>
