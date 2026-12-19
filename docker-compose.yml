@@ -50,7 +50,7 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    command: ["python", "backup_service.py"]
+    command: ["python3", "backup_service.py"]
     depends_on:
       postgres:
         condition: service_healthy

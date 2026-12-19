@@ -13,7 +13,9 @@ class RestoreTests(unittest.TestCase):
         backup.BACKUP_ROOT = Path(self.tempdir.name)
         backup.ensure_backup_dirs()
         self.filename = "manual-5265736f6c766554657374-20261218-000000.resolve"
-        (backup.BACKUP_ROOT / "manual" / self.filename).write_bytes(b"backup")
+        self.backup_path = backup.BACKUP_ROOT / "ResolveTest" / "manuell" / self.filename
+        self.backup_path.parent.mkdir(parents=True, exist_ok=True)
+        self.backup_path.write_bytes(b"backup")
 
     def tearDown(self):
         backup.BACKUP_ROOT = self.backup_root

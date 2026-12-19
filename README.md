@@ -18,6 +18,8 @@ Die Datenbankübersicht zeigt alle nicht-template PostgreSQL-Datenbanken außer 
 
 Der separate Compose-Dienst `backup` erstellt tägliche Backups und am Monatsersten zusätzlich monatliche Backups, standardmäßig um `02:00 UTC`. Die Aufbewahrung beträgt 30 tägliche und 12 monatliche Sicherungen je Datenbank; manuelle Sicherungen werden davon nicht gelöscht. Zeit und Retention können im Dashboard angepasst werden. Änderungen der Uhrzeit werden vom Dienst übernommen, ohne dass der Stack neu gestartet werden muss.
 
+Neue Sicherungen liegen pro Bibliothek in den Ordnern `taeglich/`, `monatlich/` und `manuell/`; die bisherige flache Backup-Ablage bleibt lesbar.
+
 Jede Sicherung wird als PostgreSQL Custom-Format (`.resolve`, downloadbar und via `pg_restore` wiederherstellbar) sowie als Plain-SQL (`.sql`) gespeichert. Im Dashboard fragt „Wiederherstellen“ nach einem Namen für eine neue Bibliothek und verlangt eine Bestätigung. Es wird nur eine noch nicht vorhandene Datenbank angelegt; bestehende Datenbanken werden nie überschrieben. Nach erfolgreicher Wiederherstellung zeigt das Dashboard den neuen Bibliotheksnamen an.
 
 Für eine lokale PostgreSQL-/Resolve-Installation kann das heruntergeladene Archiv auf die lokale Datenbank zurückgespielt werden:
@@ -31,16 +33,12 @@ psql --set ON_ERROR_STOP=1 --dbname=ResolveProject --file=backup.sql
 
 ## Cosmos Cloud
 
-`cosmos-compose.yml` kann importiert werden. Vor dem Start kann `SERVER_IP` auf die Host-IP und `WEB_IMAGE` auf das veröffentlichte Registry-Image gesetzt werden. Standardwerte halten die Datei direkt mit Docker Compose startbar.
+`cosmos-compose.yml` direkt in Cosmos Cloud importieren. Erforderliche Importfelder: `STACK_DIR` (ein Verzeichnisname unter `/volume1/docker/`), `SERVER_IP` (Host-IP für PostgreSQL) und `WEB_HOST` (Hostname für die native Cosmos-Route) sowie `POSTGRES_PASSWORD`. `POSTGRES_USER` ist optional und standardmäßig `postgres`.
+
+Die drei Bind-Mounts sind `/volume1/docker/${STACK_DIR}/postgres`, `/volume1/docker/${STACK_DIR}/backups` und `/volume1/docker/${STACK_DIR}/config`. PostgreSQL wird an `${SERVER_IP}:5432` gebunden. Das Webinterface verwendet ausschließlich die native Cosmos-Route zum internen Port `8080`, ohne zusätzlichen Host-Webport. Das App-Icon wird von `/static/resolve-server.png` ausgeliefert und in Container-Label und Route verwendet.
+
+Die Backup-Zeit läuft in UTC. `SESSION_SECRET` wird von der App automatisch generiert und dauerhaft unter dem `config`-Mount gespeichert.
 
 ## GitHub Actions und Container-Registry
 
-`.github/workflows/docker-publish.yml` baut das Web-Image bei Pushes auf `main` und Versionstags und veröffentlicht es standardmäßig nach GHCR. Lege für eine alternative Registry folgende GitHub-Repository-Secrets an:
-
-| Secret | Zweck |
-|---|---|
-| `REGISTRY` | Registry-Host, z. B. `registry.example.com`; Standard ist `ghcr.io` |
-| `REGISTRY_USERNAME` | Registry-Benutzer; Standard ist der GitHub-Actions-Benutzer |
-| `REGISTRY_PASSWORD` | Registry-Token; GHCR verwendet standardmäßig `GITHUB_TOKEN` |
-
-Für Cosmos Cloud setze `WEB_IMAGE` auf `ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest` oder den tatsächlichen Namen deiner Registry.
+`.github/workflows/docker-publish.yml` prüft Git-Historie und Quellcode mit Gitleaks und baut, scannt und veröffentlicht nur geprüfte AMD64- und ARM64-Images privat nach GHCR. Veröffentlichung erfordert das standardmäßige `GITHUB_TOKEN` mit `packages: write`.

@@ -1,30 +1,38 @@
+# Cosmos Cloud import fields: STACK_DIR, SERVER_IP, WEB_HOST, POSTGRES_PASSWORD.
+# Optional: POSTGRES_USER (defaults to postgres).
 name: resolve-project-server
-
-# Set SERVER_IP to the host IPv4 address (or keep 0.0.0.0 for immediate startup).
 
 services:
   postgres:
+    container_name: resolve-db
     image: postgres:18
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-DaVinci}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      PGDATA: /var/lib/postgresql/data
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      PGDATA: /var/lib/postgresql/18/docker
     ports:
-      - "${SERVER_IP:-0.0.0.0}:5432:5432"
+      - "${SERVER_IP}:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - /volume1/docker/${STACK_DIR}/postgres:/var/lib/postgresql
     healthcheck:
       test:
-        - CMD-SHELL
-        - pg_isready -U postgres -d postgres
-      interval: 10s
-      timeout: 5s
-      retries: 12
+        - CMD
+        - pg_isready
+        - -h
+        - 127.0.0.1
+        - -U
+        - ${POSTGRES_USER:-postgres}
+        - -d
+        - postgres
+      interval: 5s
+      timeout: 4s
+      retries: 20
 
   web:
-    image: ${WEB_IMAGE:-ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest}
+    container_name: resolve-server
+    image: ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest
     restart: unless-stopped
     depends_on:
       postgres:
@@ -33,23 +41,30 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-DaVinci}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      SESSION_SECRET: ${SESSION_SECRET:-}
-      DAILY_RETENTION: ${DAILY_RETENTION:-30}
-      MONTHLY_RETENTION: ${MONTHLY_RETENTION:-12}
-      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      COOKIE_SECURE: "true"
       TZ: UTC
-    ports:
-      - "${WEB_PORT:-8080}:8080"
+    expose:
+      - "8080"
     volumes:
-      - backups:/backups
-      - config:/config
+      - /volume1/docker/${STACK_DIR}/backups:/backups
+      - /volume1/docker/${STACK_DIR}/config:/config
+    labels:
+      cosmos-icon: https://${WEB_HOST}/static/resolve-server.png
+    routes:
+      - Name: resolve-server
+        Mode: SERVAPP
+        Target: http://resolve-server:8080
+        UseHost: true
+        Host: ${WEB_HOST}
+        Icon: https://${WEB_HOST}/static/resolve-server.png
 
   backup:
-    image: ${WEB_IMAGE:-ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest}
+    container_name: resolve-backup
+    image: ghcr.io/scurvyst3v3/resolve-projekt-server-test:latest
     restart: unless-stopped
-    command: ["python", "backup_service.py"]
+    command: ["python3", "backup_service.py"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,17 +72,12 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-DaVinci}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      DAILY_RETENTION: ${DAILY_RETENTION:-30}
-      MONTHLY_RETENTION: ${MONTHLY_RETENTION:-12}
-      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      DAILY_RETENTION: 30
+      MONTHLY_RETENTION: 12
+      BACKUP_TIME: "02:00"
       TZ: UTC
     volumes:
-      - backups:/backups
-      - config:/config
-
-volumes:
-  postgres_data:
-  backups:
-  config:
+      - /volume1/docker/${STACK_DIR}/backups:/backups
+      - /volume1/docker/${STACK_DIR}/config:/config

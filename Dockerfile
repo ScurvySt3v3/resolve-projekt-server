@@ -1,18 +1,17 @@
-FROM postgres:18
+FROM postgres:18-trixie
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
-    python3-pip \
-    python3-venv \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
+        python3-apscheduler \
+        python3-flask \
+        python3-gunicorn \
+        python3-psycopg \
+        util-linux \
+    && rm -f /usr/local/bin/gosu /usr/bin/gosu /bin/gosu \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python3 -m venv /opt/venv
-ENV PATH="/opt/venv/bin:${PATH}"
-
 WORKDIR /app
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py backup.py ./
 COPY backup_service.py ./
@@ -29,4 +28,4 @@ ENTRYPOINT ["/app/docker-entrypoint-web.sh"]
 
 EXPOSE 8080
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "--timeout", "120", "app:app"]
+CMD ["python3", "-m", "gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "--timeout", "120", "app:app"]

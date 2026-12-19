@@ -7,7 +7,14 @@ from pathlib import Path
 import psycopg
 from flask import Flask, jsonify, redirect, render_template, request, send_file, session, url_for
 
-from backup import BACKUP_ROOT, backup_all_databases, backup_lock, list_backups, list_databases, restore_backup
+from backup import (
+    backup_all_databases,
+    backup_lock,
+    find_backup_file,
+    list_backups,
+    list_databases,
+    restore_backup,
+)
 
 app = Flask(__name__)
 SESSION_SECRET_PATH = Path("/config/session_secret")
@@ -233,13 +240,11 @@ def api_create_backup():
 def api_download_backup(filename):
     if not require_login():
         return jsonify({"error": "unauthorized"}), 401
-    if "/" in filename or "\\" in filename:
-        return jsonify({"error": "Ungültiger Dateiname"}), 400
-    for kind in ("daily", "monthly", "manual"):
-        path = BACKUP_ROOT / kind / filename
-        if path.is_file() and path.suffix in (".resolve", ".sql"):
-            return send_file(path, as_attachment=True, download_name=path.name)
-    return jsonify({"error": "Backup nicht gefunden"}), 404
+    try:
+        path = find_backup_file(filename)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+    return send_file(path, as_attachment=True, download_name=path.name)
 
 
 @app.post("/api/backups/<path:filename>/restore")

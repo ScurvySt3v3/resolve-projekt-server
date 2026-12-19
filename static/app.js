@@ -84,9 +84,10 @@ function renderBackups(items) {
     tbody.innerHTML = '<tr><td colspan="6">Noch keine Backups vorhanden</td></tr>';
     return;
   }
+  const typeNames = { daily: "Täglich", monthly: "Monatlich", manual: "Manuell" };
   tbody.innerHTML = items.map((item) => `
     <tr>
-      <td><span class="tag ${item.type}">${item.type}</span></td>
+      <td><span class="tag ${item.type}">${typeNames[item.type] || item.type}</span></td>
       <td>${escapeHtml(item.database)}</td>
       <td>${escapeHtml(item.name)}</td>
       <td>${formatDate(item.created)}</td>
