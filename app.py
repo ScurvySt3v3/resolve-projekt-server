@@ -86,7 +86,7 @@ def set_restore_status(state, message, database=None):
         "state": state,
         "message": message,
         "database": database,
-        "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "updated": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
     }
     RESTORE_STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
     temporary = RESTORE_STATUS_PATH.with_suffix(".tmp")

@@ -101,6 +101,7 @@ input:focus { outline: 2px solid var(--blue); border-color: transparent; }
 }
 .restore-status.error { border-color: var(--red); background: rgba(239,123,123,.12); }
 .restore-status.complete { border-color: var(--green); background: rgba(86,197,150,.12); }
+.restore-status-close { float: right; margin-left: 12px; cursor: pointer; }
 .counts { display: flex; gap: 8px; flex-wrap: wrap; }
 .counts span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; color: var(--muted); font-size: 12px; }
 .counts b { color: var(--text); margin-left: 5px; }
