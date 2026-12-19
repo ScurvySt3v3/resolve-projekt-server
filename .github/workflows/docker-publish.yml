@@ -113,6 +113,10 @@ jobs:
               --severity HIGH,CRITICAL --ignore-unfixed --no-progress --exit-code 1
           done
 
+      - name: Test Resolve upload and restore against isolated PostgreSQL 18
+        shell: bash
+        run: python3 tests/integration_test.py "$IMAGE:$GITHUB_SHA-amd64"
+
       - name: Publish only the scanned platform images
         if: github.event_name != 'pull_request'
         shell: bash

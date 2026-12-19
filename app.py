@@ -1,23 +1,32 @@
 import json
 import os
 import secrets
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
 from flask import Flask, jsonify, redirect, render_template, request, send_file, session, url_for
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from backup import (
+    BACKUP_ROOT,
     backup_all_databases,
     backup_lock,
+    delete_database,
+    delete_manual_backup,
     find_backup_file,
     list_backups,
     list_databases,
     restore_backup,
+    restore_uploaded_backup,
 )
 
 app = Flask(__name__)
 SESSION_SECRET_PATH = Path("/config/session_secret")
+RESTORE_STATUS_PATH = Path("/config/restore_status.json")
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 
 
 def get_session_secret():
@@ -43,6 +52,7 @@ app.config.update(
 )
 
 CONFIG_PATH = Path("/config/settings.json")
+BACKUP_RETRIES_PATH = Path("/config/backup_retries.json")
 
 
 def load_settings():
@@ -69,6 +79,31 @@ def save_settings(settings):
 
 def require_login():
     return session.get("authenticated") is True
+
+
+def set_restore_status(state, message, database=None):
+    status = {
+        "state": state,
+        "message": message,
+        "database": database,
+        "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    RESTORE_STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = RESTORE_STATUS_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(status), encoding="utf-8")
+    os.replace(temporary, RESTORE_STATUS_PATH)
+    return status
+
+
+def get_restore_status():
+    if not RESTORE_STATUS_PATH.exists():
+        return {"state": "idle", "message": "", "database": None, "updated": None}
+    status = json.loads(RESTORE_STATUS_PATH.read_text(encoding="utf-8"))
+    if not isinstance(status, dict) or status.get("state") not in {
+        "idle", "uploading", "restoring", "complete", "error"
+    }:
+        raise ValueError("Der gespeicherte Wiederherstellungsstatus ist ungültig.")
+    return status
 
 
 def verify_postgres_login(username, password):
@@ -154,6 +189,17 @@ def api_status():
         databases = list_databases()
         backups = list_backups()
         settings = load_settings()
+        restore_status = get_restore_status()
+        retry_data = json.loads(BACKUP_RETRIES_PATH.read_text(encoding="utf-8")) if BACKUP_RETRIES_PATH.exists() else {}
+        retries = [
+            {
+                "database": item["database"],
+                "type": item["type"],
+                "next_attempt": item["next_attempt"],
+            }
+            for item in retry_data.values()
+        ]
+        retries.sort(key=lambda item: item["next_attempt"])
         now = datetime.now(timezone.utc)
         hour, minute = (int(part) for part in settings["backup_time"].split(":"))
         next_daily = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
@@ -185,9 +231,11 @@ def api_status():
             "items": backups,
         },
         "settings": settings,
+        "restore_status": restore_status,
         "schedule": {
             "next_daily": next_daily,
             "next_monthly": next_monthly.isoformat(),
+            "retries": retries,
         },
     })
 
@@ -244,7 +292,144 @@ def api_download_backup(filename):
         path = find_backup_file(filename)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
-    return send_file(path, as_attachment=True, download_name=path.name)
+    download_name = f"{path.name}.backup" if path.suffix == ".resolve" else path.name
+    return send_file(path, as_attachment=True, download_name=download_name)
+
+
+@app.post("/api/backups/<path:filename>/delete")
+def api_delete_backup(filename):
+    if not require_login():
+        return jsonify({"error": "unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    if data.get("confirm") is not True:
+        return jsonify({"error": "Löschen wurde nicht bestätigt."}), 400
+    try:
+        with backup_lock():
+            deleted = delete_manual_backup(filename)
+        return jsonify({"ok": True, "name": deleted})
+    except BlockingIOError:
+        return jsonify({"error": "Ein Backup oder Restore läuft gerade."}), 409
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        app.logger.exception("Manual backup deletion failed")
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.post("/api/databases/<path:database_name>/delete")
+def api_delete_database(database_name):
+    if not require_login():
+        return jsonify({"error": "unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    if data.get("confirmation") != database_name:
+        return jsonify({"error": "Die Bestätigung stimmt nicht exakt mit dem Bibliotheksnamen überein."}), 400
+    try:
+        with backup_lock():
+            deleted = delete_database(database_name)
+        return jsonify({"ok": True, "database": deleted})
+    except BlockingIOError:
+        return jsonify({"error": "Ein Backup oder Restore läuft gerade."}), 409
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except (RuntimeError, psycopg.errors.ObjectInUse) as exc:
+        return jsonify({"error": str(exc)}), 409
+    except Exception as exc:
+        app.logger.exception("Database deletion failed")
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.post("/api/restore-status")
+def api_begin_restore_upload():
+    if not require_login():
+        return jsonify({"error": "unauthorized"}), 401
+    try:
+        return jsonify(set_restore_status("uploading", "Upload läuft"))
+    except OSError as exc:
+        app.logger.exception("Could not save restore status")
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.get("/api/restore-status")
+def api_restore_status():
+    if not require_login():
+        return jsonify({"error": "unauthorized"}), 401
+    try:
+        return jsonify(get_restore_status())
+    except (OSError, ValueError) as exc:
+        app.logger.exception("Could not load restore status")
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    if require_login():
+        try:
+            set_restore_status(
+                "error",
+                f"Fehler: Die Upload-Datei überschreitet das Limit von {MAX_UPLOAD_BYTES // 1024**3} GiB.",
+            )
+        except OSError:
+            app.logger.exception("Could not save upload error status")
+    return jsonify({
+        "error": f"Die Upload-Datei überschreitet das Limit von {MAX_UPLOAD_BYTES // 1024**3} GiB."
+    }), 413
+
+
+@app.post("/api/restore-upload")
+def api_restore_upload():
+    if not require_login():
+        return jsonify({"error": "unauthorized"}), 401
+    uploaded_path = None
+    database_name = ""
+    try:
+        set_restore_status("uploading", "Upload läuft")
+        database_name = request.form.get("database_name", "")
+        uploaded = request.files.get("backup_file")
+        if uploaded is None or not uploaded.filename or not uploaded.filename.endswith(".resolve.backup"):
+            raise ValueError("Bitte eine .resolve.backup-Datei auswählen.")
+        database_directory = BACKUP_ROOT / "imports"
+        database_directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            prefix="upload-", suffix=".resolve.backup", dir=database_directory, delete=False
+        ) as temporary:
+            uploaded_path = Path(temporary.name)
+            uploaded.save(temporary)
+        if uploaded_path.stat().st_size == 0:
+            raise ValueError("Die Resolve-Backup-Datei ist leer.")
+        set_restore_status("restoring", "Wiederherstellung läuft", database_name)
+        with backup_lock():
+            database = restore_uploaded_backup(uploaded_path, database_name)
+        status = set_restore_status("complete", f"Fertig: {database}", database)
+        return jsonify({"ok": True, "database": database, "restore_status": status})
+    except BlockingIOError:
+        message = "Fehler: Ein Backup oder Restore läuft bereits."
+        set_restore_status("error", message, database_name or None)
+        return jsonify({"error": message}), 409
+    except RequestEntityTooLarge:
+        message = (
+            f"Fehler: Die Upload-Datei überschreitet das Limit von "
+            f"{MAX_UPLOAD_BYTES // 1024**3} GiB."
+        )
+        set_restore_status("error", message, database_name or None)
+        return jsonify({"error": message}), 413
+    except psycopg.errors.DuplicateDatabase:
+        message = f"Fehler: Die Bibliothek „{database_name}“ existiert bereits."
+        set_restore_status("error", message, database_name or None)
+        return jsonify({"error": message}), 409
+    except ValueError as exc:
+        message = f"Fehler: {exc}"
+        set_restore_status("error", message, database_name or None)
+        return jsonify({"error": message}), 400
+    except Exception as exc:
+        app.logger.exception("Uploaded database restore failed")
+        message = f"Fehler: {exc}"
+        set_restore_status("error", message, database_name or None)
+        return jsonify({"error": message}), 500
+    finally:
+        if uploaded_path is not None:
+            uploaded_path.unlink(missing_ok=True)
 
 
 @app.post("/api/backups/<path:filename>/restore")
@@ -256,15 +441,25 @@ def api_restore_backup(filename):
     if not isinstance(database_name, str):
         return jsonify({"error": "Der Name der neuen Bibliothek ist erforderlich."}), 400
     try:
+        set_restore_status("restoring", "Wiederherstellung läuft", database_name)
         with backup_lock():
             database = restore_backup(filename, database_name)
-        return jsonify({"ok": True, "database": database})
+        status = set_restore_status("complete", f"Fertig: {database}", database)
+        return jsonify({"ok": True, "database": database, "restore_status": status})
     except BlockingIOError:
-        return jsonify({"error": "Ein Backup läuft bereits."}), 409
+        message = "Fehler: Ein Backup läuft bereits."
+        set_restore_status("error", message, database_name)
+        return jsonify({"error": message}), 409
     except psycopg.errors.DuplicateDatabase:
-        return jsonify({"error": f"Die Bibliothek „{database_name}“ existiert bereits."}), 409
+        message = f"Fehler: Die Bibliothek „{database_name}“ existiert bereits."
+        set_restore_status("error", message, database_name)
+        return jsonify({"error": message}), 409
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+        message = f"Fehler: {exc}"
+        set_restore_status("error", message, database_name)
+        return jsonify({"error": message}), 400
     except Exception as exc:
         app.logger.exception("Database restore failed")
-        return jsonify({"error": str(exc)}), 500
+        message = f"Fehler: {exc}"
+        set_restore_status("error", message, database_name)
+        return jsonify({"error": message}), 500

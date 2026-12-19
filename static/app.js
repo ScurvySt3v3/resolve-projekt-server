@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+let restorePollTimer = null;
 
 function formatBytes(bytes) {
   if (!bytes) return "0 B";
@@ -22,6 +23,59 @@ function toast(message) {
   element.classList.add("show");
   clearTimeout(toast.timeout);
   toast.timeout = setTimeout(() => element.classList.remove("show"), 3500);
+}
+
+function showRestoreStatus(status) {
+  const element = $("restore-status");
+  if (!status || !status.message) {
+    element.hidden = true;
+    return;
+  }
+  element.hidden = false;
+  element.textContent = status.message;
+  element.className = `restore-status ${status.state || ""}`;
+}
+
+function saveClientRestoreStatus(state, message) {
+  const status = { state, message, updated: new Date().toISOString() };
+  localStorage.setItem("restore_status", JSON.stringify(status));
+  showRestoreStatus(status);
+  return status;
+}
+
+function stopRestoreStatusPolling() {
+  if (restorePollTimer !== null) {
+    clearInterval(restorePollTimer);
+    restorePollTimer = null;
+  }
+}
+
+async function refreshRestoreStatus() {
+  try {
+    const status = await api("/api/restore-status");
+    if (!status) {
+      stopRestoreStatusPolling();
+      return;
+    }
+    const clientStatus = JSON.parse(localStorage.getItem("restore_status"));
+    const clientUpdated = Date.parse(clientStatus?.updated || "") || 0;
+    const serverUpdated = Date.parse(status.updated || "") || 0;
+    if (clientStatus && clientUpdated > serverUpdated) return;
+    showRestoreStatus(status);
+    if (["complete", "error"].includes(status.state)) {
+      stopRestoreStatusPolling();
+      localStorage.removeItem("restore_status");
+    }
+  } catch (error) {
+    stopRestoreStatusPolling();
+    showRestoreStatus({ state: "error", message: `Fehler: ${error.message}` });
+  }
+}
+
+function startRestoreStatusPolling() {
+  stopRestoreStatusPolling();
+  refreshRestoreStatus();
+  restorePollTimer = setInterval(refreshRestoreStatus, 1000);
 }
 
 async function api(url, options = {}) {
@@ -52,11 +106,24 @@ async function loadStatus() {
     $("manual-count").textContent = data.backups.counts.manual;
     $("next-daily").textContent = formatDate(data.schedule.next_daily);
     $("next-monthly").textContent = formatDate(data.schedule.next_monthly);
+    $("next-retries").textContent = data.schedule.retries.length
+      ? data.schedule.retries.map((retry) => `${retry.database}: ${formatDate(retry.next_attempt)}`).join("; ")
+      : "Keine";
     $("backup-time").value = data.settings.backup_time;
     $("daily-retention").value = data.settings.daily_retention;
     $("monthly-retention").value = data.settings.monthly_retention;
     renderDatabases(data.databases.items);
     renderBackups(data.backups.items);
+    let clientStatus = null;
+    try {
+      clientStatus = JSON.parse(localStorage.getItem("restore_status"));
+    } catch (_) {
+      localStorage.removeItem("restore_status");
+    }
+    const clientUpdated = Date.parse(clientStatus?.updated || "") || 0;
+    const serverUpdated = Date.parse(data.restore_status.updated || "") || 0;
+    const clientHasUnreportedState = clientStatus && clientUpdated > serverUpdated;
+    showRestoreStatus(clientHasUnreportedState ? clientStatus : data.restore_status);
   } catch (error) {
     $("status-dot").classList.remove("ok");
     $("server-status").textContent = "Nicht erreichbar";
@@ -67,13 +134,14 @@ async function loadStatus() {
 function renderDatabases(databases) {
   const tbody = $("database-list");
   if (!databases.length) {
-    tbody.innerHTML = '<tr><td colspan="2">Keine Resolve-Datenbanken gefunden</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3">Keine Resolve-Datenbanken gefunden</td></tr>';
     return;
   }
   tbody.innerHTML = databases.map((database) => `
     <tr>
       <td>${escapeHtml(database.name)}</td>
       <td>${formatBytes(database.size)}</td>
+      <td><div class="actions"><button type="button" class="danger" data-action="delete-database" data-name="${encodeURIComponent(database.name)}">Datenbank löschen</button></div></td>
     </tr>
   `).join("");
 }
@@ -81,7 +149,7 @@ function renderDatabases(databases) {
 function renderBackups(items) {
   const tbody = $("backup-list");
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="6">Noch keine Backups vorhanden</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7">Noch keine Backups vorhanden</td></tr>';
     return;
   }
   const typeNames = { daily: "Täglich", monthly: "Monatlich", manual: "Manuell" };
@@ -90,13 +158,14 @@ function renderBackups(items) {
       <td><span class="tag ${item.type}">${typeNames[item.type] || item.type}</span></td>
       <td>${escapeHtml(item.database)}</td>
       <td>${escapeHtml(item.name)}</td>
+      <td>${item.checksum_available ? "Gespeichert" : "Nicht geprüft"}</td>
       <td>${formatDate(item.created)}</td>
       <td>${formatBytes(item.size)}</td>
       <td>
         <div class="actions">
           <button type="button" data-action="download" data-name="${encodeURIComponent(item.name)}">Resolve</button>
-          ${item.sql_name ? `<button type="button" data-action="download" data-name="${encodeURIComponent(item.sql_name)}">SQL</button>` : ""}
           <button type="button" data-action="restore" data-name="${encodeURIComponent(item.name)}">Restore</button>
+          ${item.type === "manual" ? `<button type="button" class="danger" data-action="delete-backup" data-name="${encodeURIComponent(item.name)}">Löschen</button>` : ""}
         </div>
       </td>
     </tr>
@@ -117,6 +186,21 @@ $("backup-list").addEventListener("click", async (event) => {
     location.href = `/api/backups/${encodeURIComponent(name)}`;
     return;
   }
+  if (button.dataset.action === "delete-backup") {
+    if (!window.confirm(`Manuelle Sicherung „${name}“ und die zugehörigen SQL-/Prüfsummendateien löschen?`)) return;
+    try {
+      await api(`/api/backups/${encodeURIComponent(name)}/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      toast("Manuelle Sicherung gelöscht");
+      await loadStatus();
+    } catch (error) {
+      toast(error.message);
+    }
+    return;
+  }
   const databaseName = window.prompt("Name der neuen Bibliothek:");
   if (databaseName === null) return;
   if (!databaseName.trim()) {
@@ -124,13 +208,42 @@ $("backup-list").addEventListener("click", async (event) => {
     return;
   }
   if (!window.confirm(`Neue Bibliothek „${databaseName}“ mit diesem Backup erstellen?`)) return;
+  saveClientRestoreStatus("restoring", "Wiederherstellung läuft");
+  startRestoreStatusPolling();
   try {
     const data = await api(`/api/backups/${encodeURIComponent(name)}/restore`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ database_name: databaseName }),
     });
+    stopRestoreStatusPolling();
+    localStorage.removeItem("restore_status");
+    showRestoreStatus(data.restore_status);
     toast(`Neue Bibliothek „${data.database}“ erstellt`);
+    await loadStatus();
+  } catch (error) {
+    stopRestoreStatusPolling();
+    saveClientRestoreStatus("error", `Fehler: ${error.message}`);
+    toast(error.message);
+  }
+});
+
+$("database-list").addEventListener("click", async (event) => {
+  const button = event.target.closest('button[data-action="delete-database"]');
+  if (!button) return;
+  const databaseName = decodeURIComponent(button.dataset.name);
+  const confirmation = window.prompt(
+    `Achtung: Beim Löschen der Bibliothek „${databaseName}“ werden alle darin enthaltenen Projekte gelöscht. ` +
+    `Gib zur Bestätigung exakt den Bibliotheksnamen ein: ${databaseName}`,
+  );
+  if (confirmation === null) return;
+  try {
+    await api(`/api/databases/${encodeURIComponent(databaseName)}/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmation }),
+    });
+    toast(`Bibliothek „${databaseName}“ gelöscht`);
     await loadStatus();
   } catch (error) {
     toast(error.message);
@@ -138,7 +251,8 @@ $("backup-list").addEventListener("click", async (event) => {
 });
 
 $("backup-now").addEventListener("click", async (event) => {
-  event.currentTarget.disabled = true;
+  const button = event.currentTarget;
+  button.disabled = true;
   try {
     const data = await api("/api/backups", { method: "POST" });
     toast(`${data.count} Datenbanken gesichert`);
@@ -146,7 +260,57 @@ $("backup-now").addEventListener("click", async (event) => {
   } catch (error) {
     toast(error.message);
   } finally {
-    event.currentTarget.disabled = false;
+    button.disabled = false;
+  }
+});
+
+$("backup-upload").addEventListener("click", () => $("backup-upload-file").click());
+
+$("backup-upload-file").addEventListener("change", async (event) => {
+  const fileInput = event.currentTarget;
+  const file = fileInput.files[0];
+  if (!file) return;
+  if (!file.name.endsWith(".resolve.backup")) {
+    toast("Bitte eine .resolve.backup-Datei auswählen.");
+    fileInput.value = "";
+    return;
+  }
+  const databaseName = window.prompt("Name der neuen Netzwerkbibliothek:");
+  if (databaseName === null) {
+    fileInput.value = "";
+    return;
+  }
+  saveClientRestoreStatus("uploading", "Upload läuft");
+  try {
+    const started = await api("/api/restore-status", { method: "POST" });
+    if (!started) return;
+    startRestoreStatusPolling();
+    const formData = new FormData();
+    formData.append("database_name", databaseName);
+    formData.append("backup_file", file);
+    const result = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/restore-upload");
+      xhr.onload = () => {
+        let response = {};
+        try { response = JSON.parse(xhr.responseText); } catch (_) {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(response);
+        else reject(new Error(response.error || "Upload fehlgeschlagen"));
+      };
+      xhr.onerror = () => reject(new Error("Upload fehlgeschlagen; Netzwerkverbindung prüfen."));
+      xhr.send(formData);
+    });
+    stopRestoreStatusPolling();
+    localStorage.removeItem("restore_status");
+    showRestoreStatus(result.restore_status);
+    toast(`Neue Bibliothek „${result.database}“ erstellt`);
+    await loadStatus();
+  } catch (error) {
+    stopRestoreStatusPolling();
+    saveClientRestoreStatus("error", `Fehler: ${error.message}`);
+    toast(error.message);
+  } finally {
+    fileInput.value = "";
   }
 });
 

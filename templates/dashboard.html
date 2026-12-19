@@ -13,6 +13,7 @@
     <form method="post" action="/logout"><button class="ghost" type="submit">Abmelden</button></form>
   </header>
   <main>
+    <section id="restore-status" class="restore-status" role="status" aria-live="polite" hidden></section>
     <section class="grid status-grid">
       <article class="card">
         <span class="eyebrow">SERVERSTATUS</span>
@@ -37,8 +38,8 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Datenbank</th><th>Speicher</th></tr></thead>
-          <tbody id="database-list"><tr><td colspan="2">Lade Datenbanken…</td></tr></tbody>
+          <thead><tr><th>Datenbank</th><th>Speicher</th><th>Aktion</th></tr></thead>
+          <tbody id="database-list"><tr><td colspan="3">Lade Datenbanken…</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -49,6 +50,7 @@
         <dl class="schedule">
           <div><dt>Täglich (UTC)</dt><dd id="next-daily">—</dd></div>
           <div><dt>Monatlich (UTC)</dt><dd id="next-monthly">—</dd></div>
+          <div><dt>Nächste Wiederholungen</dt><dd id="next-retries">Keine</dd></div>
         </dl>
         <button id="backup-now" class="primary">Alle Datenbanken sichern</button>
       </article>
@@ -73,6 +75,10 @@
     <section class="card backup-card">
       <div class="card-head">
         <div><span class="eyebrow">SICHERUNGEN</span><h2>Backup-Übersicht</h2></div>
+        <div class="actions">
+          <input id="backup-upload-file" type="file" accept=".resolve.backup" hidden>
+          <button id="backup-upload" type="button" class="secondary">Backup importieren</button>
+        </div>
         <div class="counts">
           <span>Manuell <b id="manual-count">0</b></span>
           <span>Täglich <b id="daily-count">0</b></span>
@@ -81,8 +87,8 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Typ</th><th>Datenbank</th><th>Datei</th><th>Erstellt (UTC)</th><th>Größe</th><th>Aktion</th></tr></thead>
-          <tbody id="backup-list"><tr><td colspan="5">Keine Daten</td></tr></tbody>
+          <thead><tr><th>Typ</th><th>Datenbank</th><th>Datei</th><th>Prüfsumme</th><th>Erstellt (UTC)</th><th>Größe</th><th>Aktion</th></tr></thead>
+          <tbody id="backup-list"><tr><td colspan="7">Keine Daten</td></tr></tbody>
         </table>
       </div>
     </section>

@@ -89,6 +89,16 @@ input {
 }
 input:focus { outline: 2px solid var(--blue); border-color: transparent; }
 .backup-card { margin-top: 16px; }
+.restore-status {
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--blue);
+  border-radius: 9px;
+  background: rgba(93,141,245,.12);
+  font-weight: 700;
+}
+.restore-status.error { border-color: var(--red); background: rgba(239,123,123,.12); }
+.restore-status.complete { border-color: var(--green); background: rgba(86,197,150,.12); }
 .counts { display: flex; gap: 8px; flex-wrap: wrap; }
 .counts span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; color: var(--muted); font-size: 12px; }
 .counts b { color: var(--text); margin-left: 5px; }

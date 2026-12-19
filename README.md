@@ -22,11 +22,15 @@ Neue Sicherungen liegen pro Bibliothek in den Ordnern `taeglich/`, `monatlich/` 
 
 Jede Sicherung wird als PostgreSQL Custom-Format (`.resolve`, downloadbar und via `pg_restore` wiederherstellbar) sowie als Plain-SQL (`.sql`) gespeichert. Im Dashboard fragt „Wiederherstellen“ nach einem Namen für eine neue Bibliothek und verlangt eine Bestätigung. Es wird nur eine noch nicht vorhandene Datenbank angelegt; bestehende Datenbanken werden nie überschrieben. Nach erfolgreicher Wiederherstellung zeigt das Dashboard den neuen Bibliotheksnamen an.
 
-Für eine lokale PostgreSQL-/Resolve-Installation kann das heruntergeladene Archiv auf die lokale Datenbank zurückgespielt werden:
+Downloads heißen `.resolve.backup` und bleiben PostgreSQL-Custom-Format; vorhandene `.resolve`-Sicherungen werden weiter unterstützt. Eigene `.resolve.backup`-Dateien können über „Backup importieren“ in eine neue Bibliothek eingespielt werden. Uploads sind auf 10 GiB begrenzt und werden vor dem Anlegen der Datenbank geprüft. Status und Fehler der letzten Wiederherstellung bleiben im Dashboard sichtbar. SHA-256-Prüfsummen werden mit den Backups gespeichert und vor einem Restore geprüft; ältere Dateien ohne Prüfsumme sind als „Nicht geprüft“ gekennzeichnet.
+
+Manuelle Sicherungen können einzeln gelöscht werden; tägliche und monatliche Sicherungen werden ausschließlich durch ihre Aufbewahrungsregeln entfernt. Das Löschen einer Bibliothek verlangt die exakte Eingabe ihres Namens, bricht bei aktiven Verbindungen ab und lässt ihre Sicherungen bestehen. Vorübergehend blockierte automatische Backups werden nur für die betroffene Bibliothek nach 15 Minuten erneut versucht.
+
+Für eine lokale PostgreSQL-/Resolve-Installation kann das heruntergeladene Archiv auf eine lokale Datenbank zurückgespielt werden:
 
 ```bash
 createdb ResolveProject
-pg_restore --clean --if-exists --no-owner --dbname=ResolveProject backup.resolve
+pg_restore --clean --if-exists --no-owner --dbname=ResolveProject backup.resolve.backup
 # Alternativ:
 psql --set ON_ERROR_STOP=1 --dbname=ResolveProject --file=backup.sql
 ```

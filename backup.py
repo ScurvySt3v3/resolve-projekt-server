@@ -1,4 +1,6 @@
 import fcntl
+import hashlib
+import hmac
 import os
 import re
 import subprocess
@@ -14,8 +16,20 @@ BACKUP_ROOT = Path(os.environ.get("BACKUP_ROOT", "/backups"))
 LOCK_PATH = Path(os.environ.get("BACKUP_LOCK_PATH", "/config/backup.lock"))
 KIND_DIRS = {"daily": "taeglich", "monthly": "monatlich", "manual": "manuell"}
 SAFE_DATABASE_FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+DATABASE_CONNECTION_STRING = re.compile(
+    r"^(?:postgres(?:ql)?://|(?:dbname|host|port|user|password|service|options)\s*=)",
+    re.IGNORECASE,
+)
+SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
 BACKUP_NAME = re.compile(r"^(daily|monthly|manual)-([0-9a-f]+)-(\d{8}-\d{6}(?:-\d{6})?)\.resolve$")
 LEGACY_NAME = re.compile(r"^(daily|monthly|manual)-(\d{8}-\d{6})\.resolve$")
+TRANSIENT_BACKUP_ERRORS = (
+    "database is being accessed by other users",
+    "could not obtain lock",
+    "lock not available",
+    "canceling statement due to lock timeout",
+    "canceling statement due to statement timeout",
+)
 
 
 @contextmanager
@@ -51,6 +65,23 @@ def pg_env(database=None):
     return env
 
 
+def validate_database_name(database):
+    if (
+        not isinstance(database, str)
+        or not database
+        or not database.strip()
+        or "\x00" in database
+        or len(database.encode("utf-8")) > 63
+        or not database.isprintable()
+        or DATABASE_CONNECTION_STRING.match(database.lstrip())
+    ):
+        raise ValueError(
+            "Bitte einen PostgreSQL-Datenbanknamen mit maximal 63 UTF-8-Bytes und keine "
+            "Verbindungsangabe eingeben."
+        )
+    return database
+
+
 def list_databases():
     with psycopg.connect(**{
         "host": os.environ.get("POSTGRES_HOST", "postgres"),
@@ -65,9 +96,13 @@ def list_databases():
                 """
                 SELECT datname, pg_database_size(datname)
                 FROM pg_database
-                WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres'
+                WHERE datallowconn
+                  AND NOT datistemplate
+                  AND datname <> 'postgres'
+                  AND datname <> %s
                 ORDER BY datname
-                """
+                """,
+                (os.environ.get("POSTGRES_DB", "postgres"),),
             )
             databases = [{"name": name, "size": size} for name, size in cursor.fetchall()]
     for database in databases:
@@ -111,12 +146,17 @@ def backup_database(kind, database):
 
         os.replace(temp_resolve, resolve_file)
         os.replace(temp_sql, sql_file)
+        _write_checksum(resolve_file)
+        _write_checksum(sql_file)
         return resolve_file
     except Exception:
         temp_resolve.unlink(missing_ok=True)
         temp_sql.unlink(missing_ok=True)
         resolve_file.unlink(missing_ok=True)
         sql_file.unlink(missing_ok=True)
+        for checksum in (_checksum_path(resolve_file), _checksum_path(sql_file)):
+            checksum.unlink(missing_ok=True)
+            checksum.with_name(checksum.name + ".tmp").unlink(missing_ok=True)
         raise
 
 
@@ -136,6 +176,11 @@ def backup_all_databases(kind):
     return created
 
 
+def is_transient_backup_error(error):
+    message = str(error).lower()
+    return any(indicator in message for indicator in TRANSIENT_BACKUP_ERRORS)
+
+
 def _backup_info(path):
     match = BACKUP_NAME.match(path.name)
     if match:
@@ -150,6 +195,40 @@ def _backup_info(path):
     return None
 
 
+def _checksum_path(path):
+    return path.with_name(path.name + ".sha256")
+
+
+def _write_checksum(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as backup_file:
+        for chunk in iter(lambda: backup_file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    checksum = _checksum_path(path)
+    temporary = checksum.with_name(checksum.name + ".tmp")
+    temporary.write_text(f"{digest.hexdigest()}  {path.name}\n", encoding="ascii")
+    os.replace(temporary, checksum)
+
+
+def verify_checksum(path):
+    checksum = _checksum_path(path)
+    if not checksum.is_file():
+        return "unverified"
+    try:
+        expected = checksum.read_text(encoding="ascii").split()[0]
+    except (OSError, UnicodeError, IndexError) as exc:
+        raise ValueError("Die gespeicherte Prüfsumme ist ungültig.") from exc
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("Die gespeicherte Prüfsumme ist ungültig.")
+    digest = hashlib.sha256()
+    with path.open("rb") as backup_file:
+        for chunk in iter(lambda: backup_file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if not hmac.compare_digest(expected, digest.hexdigest()):
+        raise ValueError("Die Prüfsumme stimmt nicht mit der Sicherungsdatei überein.")
+    return "verified"
+
+
 def _backup_files():
     ensure_backup_dirs()
     if not BACKUP_ROOT.exists():
@@ -162,6 +241,8 @@ def _backup_files():
 def _find_backup(filename):
     if "/" in filename or "\\" in filename:
         raise ValueError("Ungültiger Dateiname.")
+    if filename.endswith(".resolve.backup"):
+        filename = filename[: -len(".backup")]
     candidates = []
     for path in _backup_files():
         if path.name == filename:
@@ -177,6 +258,18 @@ def find_backup_file(filename):
     return _find_backup(filename)
 
 
+def delete_manual_backup(filename):
+    path = _find_backup(filename)
+    archive_path = path.with_suffix(".resolve") if path.suffix == ".sql" else path
+    info = _backup_info(archive_path)
+    if not info or info[0] != "manual":
+        raise ValueError("Nur manuelle Sicherungen können gelöscht werden.")
+    sql_path = archive_path.with_suffix(".sql")
+    for candidate in (archive_path, sql_path, _checksum_path(archive_path), _checksum_path(sql_path)):
+        candidate.unlink(missing_ok=True)
+    return archive_path.name
+
+
 def list_backups():
     result = []
     for path in _backup_files():
@@ -186,13 +279,16 @@ def list_backups():
         kind, database = info
         sql_path = path.with_suffix(".sql")
         stat = path.stat()
+        checksum_paths = (_checksum_path(path), _checksum_path(sql_path))
+        checksum_size = sum(checksum.stat().st_size for checksum in checksum_paths if checksum.is_file())
         result.append({
             "name": path.name,
             "type": kind,
             "database": database,
-            "size": stat.st_size + (sql_path.stat().st_size if sql_path.is_file() else 0),
+            "size": stat.st_size + (sql_path.stat().st_size if sql_path.is_file() else 0) + checksum_size,
             "created": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="seconds"),
             "sql_name": sql_path.name if sql_path.is_file() else None,
+            "checksum_available": _checksum_path(path).is_file(),
         })
     return sorted(result, key=lambda item: item["created"], reverse=True)
 
@@ -209,17 +305,49 @@ def prune_backups(daily_limit, monthly_limit):
         paths.sort(key=lambda path: path.stat().st_mtime)
         for path in paths[:-limits[kind]] if len(paths) > limits[kind] else []:
             path.unlink()
-            path.with_suffix(".sql").unlink(missing_ok=True)
+            sql_path = path.with_suffix(".sql")
+            sql_path.unlink(missing_ok=True)
+            _checksum_path(path).unlink(missing_ok=True)
+            _checksum_path(sql_path).unlink(missing_ok=True)
             removed.append(path.name)
     return removed
 
 
+def _validate_custom_archive(path):
+    with path.open("rb") as archive:
+        if archive.read(5) != b"PGDMP":
+            raise ValueError("Die Datei ist kein PostgreSQL-Custom-Format-Resolve-Backup.")
+    result = subprocess.run(
+        ["pg_restore", "--list", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        raise ValueError("Das Resolve-Backup ist beschädigt oder nicht lesbar.")
+
+
 def restore_backup(filename, target_database):
-    if not isinstance(target_database, str) or not target_database.strip() or "\x00" in target_database:
-        raise ValueError("Ungültiger Name der neuen Bibliothek.")
-    if len(target_database.encode("utf-8")) > 63:
-        raise ValueError("Der Datenbankname darf höchstens 63 UTF-8-Bytes lang sein.")
+    validate_database_name(target_database)
     path = _find_backup(filename)
+    return _restore_path(path, target_database)
+
+
+def restore_uploaded_backup(path, target_database):
+    validate_database_name(target_database)
+    if path.suffix != ".backup" or not path.is_file() or path.is_symlink():
+        raise ValueError("Es ist nur eine reguläre .resolve.backup-Datei zulässig.")
+    _validate_custom_archive(path)
+    return _restore_path(path, target_database)
+
+
+def _restore_path(path, target_database):
+    verify_checksum(path)
+    if path.suffix == ".resolve":
+        _validate_custom_archive(path)
+    elif path.suffix == ".backup":
+        pass
+    elif path.suffix != ".sql":
+        raise ValueError("Nicht unterstütztes Backup-Format.")
 
     admin_env = pg_env(os.environ.get("POSTGRES_DB", "postgres"))
     with psycopg.connect(**{
@@ -240,15 +368,17 @@ def restore_backup(filename, target_database):
             )
 
     env = pg_env(target_database)
-    if path.suffix == ".resolve":
+    if path.suffix in (".resolve", ".backup"):
         command = ["pg_restore", "--no-owner", f"--dbname={target_database}", str(path)]
     elif path.suffix == ".sql":
         command = ["psql", "--set", "ON_ERROR_STOP=1", f"--dbname={target_database}", "--file", str(path)]
     else:
         raise ValueError("Nicht unterstütztes Backup-Format.")
-    result = subprocess.run(command, env=env, capture_output=True, text=True)
-    if result.returncode:
-        restore_error = result.stderr.strip() or f"Restore failed for {target_database}"
+    try:
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or f"Restore failed for {target_database}")
+    except Exception as restore_exc:
         try:
             with psycopg.connect(**{
                 "host": admin_env["PGHOST"],
@@ -261,11 +391,52 @@ def restore_backup(filename, target_database):
                 connection.autocommit = True
                 with connection.cursor() as cursor:
                     cursor.execute(
-                        sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(target_database))
+                        sql.SQL("DROP DATABASE {}").format(sql.Identifier(target_database))
                     )
         except psycopg.Error as cleanup_error:
             raise RuntimeError(
-                f"{restore_error}; die unvollständige Bibliothek konnte nicht entfernt werden: {cleanup_error}"
-            ) from cleanup_error
-        raise RuntimeError(restore_error)
+                f"{restore_exc}; die unvollständige Bibliothek konnte nicht entfernt werden: {cleanup_error}"
+            ) from restore_exc
+        raise RuntimeError(str(restore_exc)) from restore_exc
     return target_database
+
+
+def delete_database(database_name):
+    validate_database_name(database_name)
+    if (
+        database_name in SYSTEM_DATABASES
+        or database_name == os.environ.get("POSTGRES_DB", "postgres")
+    ):
+        raise ValueError("Systemdatenbanken können nicht gelöscht werden.")
+    admin_env = pg_env(os.environ.get("POSTGRES_DB", "postgres"))
+    with psycopg.connect(**{
+        "host": admin_env["PGHOST"],
+        "port": int(admin_env["PGPORT"]),
+        "dbname": admin_env["PGDATABASE"],
+        "user": admin_env["PGUSER"],
+        "password": admin_env["PGPASSWORD"],
+        "connect_timeout": 5,
+    }) as connection:
+        connection.autocommit = True
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT count(*)
+                FROM pg_stat_activity
+                WHERE datname = %s AND pid <> pg_backend_pid()
+                """,
+                (database_name,),
+            )
+            (active_connections,) = cursor.fetchone()
+            if active_connections:
+                raise RuntimeError(
+                    f"Die Bibliothek „{database_name}“ hat aktive Verbindungen und wurde nicht gelöscht."
+                )
+            cursor.execute(
+                "SELECT 1 FROM pg_database WHERE datname = %s AND datallowconn",
+                (database_name,),
+            )
+            if cursor.fetchone() is None:
+                raise FileNotFoundError(f"Die Bibliothek „{database_name}“ wurde nicht gefunden.")
+            cursor.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(database_name)))
+    return database_name
