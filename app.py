@@ -3,6 +3,7 @@ import os
 import secrets
 import tempfile
 from datetime import datetime, timedelta, timezone
+from apscheduler.triggers.cron import CronTrigger
 from pathlib import Path
 
 import psycopg
@@ -202,14 +203,10 @@ def api_status():
         retries.sort(key=lambda item: item["next_attempt"])
         now = datetime.now(timezone.utc)
         hour, minute = (int(part) for part in settings["backup_time"].split(":"))
-        next_daily = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if next_daily <= now:
-            next_daily += timedelta(days=1)
-        next_monthly = now.replace(day=1, hour=hour, minute=minute, second=0, microsecond=0)
-        if next_monthly <= now:
-            month = 1 if now.month == 12 else now.month + 1
-            year = now.year + 1 if now.month == 12 else now.year
-            next_monthly = now.replace(year=year, month=month, day=1, hour=hour, minute=minute, second=0, microsecond=0)
+        daily_trigger = CronTrigger(hour=hour, minute=minute, timezone="Europe/Berlin")
+        monthly_trigger = CronTrigger(day=1, hour=hour, minute=minute, timezone="Europe/Berlin")
+        next_daily = daily_trigger.get_next_fire_time(None, now)
+        next_monthly = monthly_trigger.get_next_fire_time(None, now)
     except (OSError, ValueError, KeyError, psycopg.Error) as exc:
         app.logger.exception("Could not load dashboard status")
         return jsonify({"error": str(exc)}), 503
@@ -233,7 +230,7 @@ def api_status():
         "settings": settings,
         "restore_status": restore_status,
         "schedule": {
-            "next_daily": next_daily,
+            "next_daily": next_daily.isoformat(),
             "next_monthly": next_monthly.isoformat(),
             "retries": retries,
         },

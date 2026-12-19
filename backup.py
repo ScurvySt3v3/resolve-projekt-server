@@ -8,6 +8,7 @@ import uuid
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import psycopg
@@ -62,7 +63,7 @@ def _database_filename(database):
 
 
 def _backup_timestamp():
-    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return datetime.now(ZoneInfo("Europe/Berlin")).strftime("%Y%m%d-%H%M%S")
 
 
 def pg_env(database=None):

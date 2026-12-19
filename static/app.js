@@ -13,8 +13,8 @@ function formatDate(value) {
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "UTC",
-  }).format(new Date(value)) + " UTC";
+    timeZone: "Europe/Berlin",
+  }).format(new Date(value)) + " (Berlin)";
 }
 
 function toast(message) {
