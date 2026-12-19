@@ -32,6 +32,10 @@ class BackupTests(unittest.TestCase):
             result = backup.backup_database("daily", "Resolve Project")
 
         self.assertTrue(result.is_file())
+        self.assertRegex(
+            result.name,
+            r"^daily-Resolve_Project-\d{8}-\d{6}\.resolve$",
+        )
         self.assertEqual(result.parent.name, "taeglich")
         self.assertEqual(result.parent.parent.name, "~5265736f6c76652050726f6a656374")
         self.assertTrue(result.with_suffix(".sql").is_file())
@@ -39,6 +43,7 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(backup.verify_checksum(result.with_suffix(".sql")), "verified")
         listed = backup.list_backups()[0]
         self.assertEqual(listed["database"], "Resolve Project")
+        self.assertEqual(backup.find_backup_file(result.name), result)
         self.assertTrue(listed["checksum_available"])
         self.assertEqual(
             listed["size"],
@@ -49,6 +54,34 @@ class BackupTests(unittest.TestCase):
                 backup._checksum_path(result.with_suffix(".sql")),
             )),
         )
+
+    def test_backup_names_are_readable_safe_and_never_overwrite_existing_files(self):
+        invocation = 0
+
+        def create_output(command, **_kwargs):
+            nonlocal invocation
+            invocation += 1
+            output = Path(
+                command[command.index("-f") + 1]
+                if "-f" in command
+                else command[command.index("--file") + 1]
+            )
+            output.write_text(f"dump-{invocation}")
+            return type("Result", (), {"returncode": 0, "stderr": ""})()
+
+        with patch("backup._backup_timestamp", return_value="20261219-150805"), patch(
+            "backup.subprocess.run", side_effect=create_output
+        ):
+            first = backup.backup_database("manual", "synology/test")
+            second = backup.backup_database("manual", "synology/test")
+
+        self.assertEqual(first.name, "manual-synology_test-20261219-150805.resolve")
+        self.assertEqual(second.name, "manual-synology_test-20261219-150805-000001.resolve")
+        self.assertEqual(first.read_text(), "dump-1")
+        self.assertEqual(second.read_text(), "dump-3")
+        self.assertEqual(backup._backup_info(first), ("manual", "synology/test"))
+        self.assertEqual(backup._backup_info(second), ("manual", "synology/test"))
+        self.assertEqual(backup.find_backup_file(first.name), first)
 
     def test_retention_is_per_database_and_never_removes_manual(self):
         older = backup.BACKUP_ROOT / "db" / "taeglich" / "daily-6462-20200101-000000.resolve"
@@ -110,7 +143,6 @@ class BackupTests(unittest.TestCase):
         os.utime(monthly, (1, 1))
         os.utime(newer_monthly, (2, 2))
         os.utime(manual, (1, 1))
-        backup._write_checksum(manual)
 
         backup.prune_backups(daily_limit=1, monthly_limit=1)
 

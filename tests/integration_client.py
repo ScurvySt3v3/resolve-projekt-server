@@ -11,6 +11,7 @@ from pathlib import Path
 import psycopg
 
 sys.path.insert(0, "/app")
+import backup
 
 BASE_URL = "http://127.0.0.1:8080"
 FIXTURE = Path("/tmp/test_github.resolve.backup")
@@ -87,7 +88,11 @@ def assert_database_absent(database):
 
 
 def manual_files(database):
-    return list(BACKUP_ROOT.rglob(f"manual-{database.encode().hex()}-*.resolve"))
+    return [
+        path
+        for path in BACKUP_ROOT.rglob("*.resolve")
+        if backup._backup_info(path) == ("manual", database)
+    ]
 
 
 def multipart_database_name(filename):
@@ -156,6 +161,7 @@ def run():
     ]
     assert len(manual_items) == 2
     selected = manual_items[0]
+    assert selected["name"].startswith("manual-ResolveFixture-")
     selected_path = next(BACKUP_ROOT.rglob(selected["name"]))
     sql_path = selected_path.with_suffix(".sql")
     checksum_path = selected_path.with_name(selected_path.name + ".sha256")

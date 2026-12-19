@@ -4,6 +4,7 @@ import hmac
 import os
 import re
 import subprocess
+import uuid
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -21,8 +22,9 @@ DATABASE_CONNECTION_STRING = re.compile(
     re.IGNORECASE,
 )
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-BACKUP_NAME = re.compile(r"^(daily|monthly|manual)-([0-9a-f]+)-(\d{8}-\d{6}(?:-\d{6})?)\.resolve$")
+BACKUP_NAME = re.compile(r"^(daily|monthly|manual)-(.+)-(\d{8}-\d{6}(?:-\d{1,6})?)\.resolve$")
 LEGACY_NAME = re.compile(r"^(daily|monthly|manual)-(\d{8}-\d{6})\.resolve$")
+SAFE_FILENAME_DATABASE = re.compile(r"[^A-Za-z0-9_.-]+")
 TRANSIENT_BACKUP_ERRORS = (
     "database is being accessed by other users",
     "could not obtain lock",
@@ -53,6 +55,14 @@ def ensure_database_dirs(database):
     ensure_backup_dirs()
     for folder in KIND_DIRS.values():
         (_database_directory(database) / folder).mkdir(parents=True, exist_ok=True)
+
+
+def _database_filename(database):
+    return SAFE_FILENAME_DATABASE.sub("_", database).strip("._-") or "database"
+
+
+def _backup_timestamp():
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
 
 
 def pg_env(database=None):
@@ -117,14 +127,15 @@ def backup_database(kind, database):
         raise ValueError("Invalid database name")
 
     ensure_database_dirs(database)
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
-    filename = f"{kind}-{database.encode('utf-8').hex()}-{timestamp}"
+    timestamp = _backup_timestamp()
+    filename = f"{kind}-{_database_filename(database)}-{timestamp}"
     directory = _database_directory(database) / KIND_DIRS[kind]
-    resolve_file = directory / f"{filename}.resolve"
-    sql_file = directory / f"{filename}.sql"
-    temp_resolve = directory / f".{filename}.resolve.tmp"
-    temp_sql = directory / f".{filename}.sql.tmp"
+    temp_tag = f"{os.getpid()}-{uuid.uuid4().hex}"
+    temp_resolve = directory / f".{filename}-{temp_tag}.resolve.tmp"
+    temp_sql = directory / f".{filename}-{temp_tag}.sql.tmp"
     env = pg_env(database)
+    created_files = []
+    created_checksums = []
     try:
         custom = subprocess.run(
             ["pg_dump", "-Fc", "-Z", "6", "-f", str(temp_resolve)],
@@ -144,19 +155,45 @@ def backup_database(kind, database):
         if plain.returncode:
             raise RuntimeError(plain.stderr.strip() or f"SQL dump failed for {database}")
 
-        os.replace(temp_resolve, resolve_file)
-        os.replace(temp_sql, sql_file)
-        _write_checksum(resolve_file)
-        _write_checksum(sql_file)
+        for suffix in range(1_000_000):
+            unique_name = filename if suffix == 0 else f"{filename}-{suffix:06d}"
+            resolve_file = directory / f"{unique_name}.resolve"
+            sql_file = directory / f"{unique_name}.sql"
+            if any(
+                candidate.exists()
+                for candidate in (
+                    resolve_file,
+                    sql_file,
+                    _checksum_path(resolve_file),
+                    _checksum_path(sql_file),
+                )
+            ):
+                continue
+            try:
+                os.link(temp_resolve, resolve_file)
+            except FileExistsError:
+                continue
+            created_files.append(resolve_file)
+            try:
+                os.link(temp_sql, sql_file)
+            except FileExistsError:
+                resolve_file.unlink()
+                created_files.remove(resolve_file)
+                continue
+            created_files.append(sql_file)
+            break
+        else:
+            raise FileExistsError("Could not allocate a unique backup filename")
+        temp_resolve.unlink()
+        temp_sql.unlink()
+        created_checksums.append(_write_checksum(resolve_file))
+        created_checksums.append(_write_checksum(sql_file))
         return resolve_file
     except Exception:
         temp_resolve.unlink(missing_ok=True)
         temp_sql.unlink(missing_ok=True)
-        resolve_file.unlink(missing_ok=True)
-        sql_file.unlink(missing_ok=True)
-        for checksum in (_checksum_path(resolve_file), _checksum_path(sql_file)):
-            checksum.unlink(missing_ok=True)
-            checksum.with_name(checksum.name + ".tmp").unlink(missing_ok=True)
+        for path in created_checksums + created_files:
+            path.unlink(missing_ok=True)
         raise
 
 
@@ -184,9 +221,21 @@ def is_transient_backup_error(error):
 def _backup_info(path):
     match = BACKUP_NAME.match(path.name)
     if match:
-        try:
-            database = bytes.fromhex(match.group(2)).decode("utf-8")
-        except (ValueError, UnicodeDecodeError):
+        if path.parent.name not in KIND_DIRS.values():
+            return None
+        folder = path.parent.parent.name
+        if folder.startswith("~"):
+            try:
+                database = bytes.fromhex(folder[1:]).decode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                return None
+        else:
+            database = folder
+        stored_name = match.group(2)
+        if stored_name not in (
+            database.encode("utf-8").hex(),
+            _database_filename(database),
+        ):
             return None
         return match.group(1), database
     match = LEGACY_NAME.match(path.name)
@@ -205,9 +254,13 @@ def _write_checksum(path):
         for chunk in iter(lambda: backup_file.read(1024 * 1024), b""):
             digest.update(chunk)
     checksum = _checksum_path(path)
-    temporary = checksum.with_name(checksum.name + ".tmp")
-    temporary.write_text(f"{digest.hexdigest()}  {path.name}\n", encoding="ascii")
-    os.replace(temporary, checksum)
+    temporary = checksum.with_name(f".{checksum.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(f"{digest.hexdigest()}  {path.name}\n", encoding="ascii")
+        os.link(temporary, checksum)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return checksum
 
 
 def verify_checksum(path):
