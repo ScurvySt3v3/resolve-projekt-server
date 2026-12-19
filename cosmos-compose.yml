@@ -51,14 +51,14 @@ services:
       - /volume1/docker/${STACK_DIR}/backups:/backups
       - /volume1/docker/${STACK_DIR}/config:/config
     labels:
-      cosmos-icon: https://${WEB_HOST}/static/resolve-server.png
+      cosmos-icon: https://${WEB_HOST}/static/resolve-server.png?v=2eca138
     routes:
       - Name: resolve-server
         Mode: SERVAPP
         Target: http://resolve-server:8080
         UseHost: true
         Host: ${WEB_HOST}
-        Icon: https://${WEB_HOST}/static/resolve-server.png
+        Icon: https://${WEB_HOST}/static/resolve-server.png?v=2eca138
 
   backup:
     container_name: resolve-backup
