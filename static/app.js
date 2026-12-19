@@ -13,8 +13,8 @@ function formatDate(value) {
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "UTC",
-  }).format(new Date(value)) + " UTC";
+    timeZone: "Europe/Berlin",
+  }).format(new Date(value)) + " (Berlin)";
 }
 
 function toast(message) {
@@ -27,13 +27,27 @@ function toast(message) {
 
 function showRestoreStatus(status) {
   const element = $("restore-status");
-  if (!status || !status.message) {
+  const finished = status && ["complete", "error"].includes(status.state);
+  const statusKey = finished ? JSON.stringify(status) : null;
+  if (!status || !status.message || (finished && localStorage.getItem("dismissed_restore_status") === statusKey)) {
     element.hidden = true;
     return;
   }
   element.hidden = false;
-  element.textContent = status.message;
+  element.replaceChildren(document.createTextNode(status.message));
   element.className = `restore-status ${status.state || ""}`;
+  if (finished) {
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "restore-status-close";
+    close.setAttribute("aria-label", "Restore-Meldung schließen");
+    close.textContent = "×";
+    close.addEventListener("click", () => {
+      localStorage.setItem("dismissed_restore_status", statusKey);
+      element.hidden = true;
+    });
+    element.appendChild(close);
+  }
 }
 
 function saveClientRestoreStatus(state, message) {

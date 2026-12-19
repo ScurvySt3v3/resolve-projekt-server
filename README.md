@@ -16,7 +16,7 @@ PostgreSQL wird standardmäßig auf allen Host-Adressen veröffentlicht. Für ei
 
 Die Datenbankübersicht zeigt alle nicht-template PostgreSQL-Datenbanken außer der administrativen Datenbank `postgres`. Mit „Alle Datenbanken sichern“ werden die jeweils vorhandenen Datenbanken manuell gesichert. Der Scheduler ermittelt die Datenbankliste bei jedem Lauf erneut und berücksichtigt damit auch neu angelegte Resolve-Datenbanken.
 
-Der separate Compose-Dienst `backup` erstellt tägliche Backups und am Monatsersten zusätzlich monatliche Backups, standardmäßig um `02:00 UTC`. Die Aufbewahrung beträgt 30 tägliche und 12 monatliche Sicherungen je Datenbank; manuelle Sicherungen werden davon nicht gelöscht. Zeit und Retention können im Dashboard angepasst werden. Änderungen der Uhrzeit werden vom Dienst übernommen, ohne dass der Stack neu gestartet werden muss.
+Der separate Compose-Dienst `backup` erstellt tägliche Backups und am Monatsersten zusätzlich monatliche Backups, standardmäßig um `02:00 Uhr Berliner Zeit`. Die Aufbewahrung beträgt 30 tägliche und 12 monatliche Sicherungen je Datenbank; manuelle Sicherungen werden davon nicht gelöscht. Zeit und Retention können im Dashboard angepasst werden. Änderungen der Uhrzeit werden vom Dienst übernommen, ohne dass der Stack neu gestartet werden muss.
 
 Neue Sicherungen liegen pro Bibliothek in den Ordnern `taeglich/`, `monatlich/` und `manuell/`; die bisherige flache Backup-Ablage bleibt lesbar.
 
@@ -41,7 +41,7 @@ psql --set ON_ERROR_STOP=1 --dbname=ResolveProject --file=backup.sql
 
 Die drei Bind-Mounts sind `/volume1/docker/${STACK_DIR}/postgres`, `/volume1/docker/${STACK_DIR}/backups` und `/volume1/docker/${STACK_DIR}/config`. PostgreSQL wird an `${SERVER_IP}:5432` gebunden. Das Webinterface verwendet ausschließlich die native Cosmos-Route zum internen Port `8080`, ohne zusätzlichen Host-Webport. Das App-Icon wird von `/static/resolve-server.png` ausgeliefert und in Container-Label und Route verwendet.
 
-Die Backup-Zeit läuft in UTC. `SESSION_SECRET` wird von der App automatisch generiert und dauerhaft unter dem `config`-Mount gespeichert.
+Die Backup-Zeit gilt in der Zeitzone Europe/Berlin und folgt der Sommer- und Winterzeit. `SESSION_SECRET` wird von der App automatisch generiert und dauerhaft unter dem `config`-Mount gespeichert.
 
 ## GitHub Actions und Container-Registry
 

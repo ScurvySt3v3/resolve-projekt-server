@@ -48,8 +48,8 @@
       <article class="card">
         <div class="card-head"><div><span class="eyebrow">BACKUPPLAN</span><h2>Nächste Sicherung</h2></div></div>
         <dl class="schedule">
-          <div><dt>Täglich (UTC)</dt><dd id="next-daily">—</dd></div>
-          <div><dt>Monatlich (UTC)</dt><dd id="next-monthly">—</dd></div>
+          <div><dt>Täglich (Berlin)</dt><dd id="next-daily">—</dd></div>
+          <div><dt>Monatlich (Berlin)</dt><dd id="next-monthly">—</dd></div>
           <div><dt>Nächste Wiederholungen</dt><dd id="next-retries">Keine</dd></div>
         </dl>
         <button id="backup-now" class="primary">Alle Datenbanken sichern</button>
@@ -58,7 +58,7 @@
       <article class="card">
         <div class="card-head"><div><span class="eyebrow">AUFBEWAHRUNG</span><h2>Einstellungen</h2></div></div>
         <form id="settings-form" class="settings-form">
-          <label>Backup-Zeit (UTC)
+          <label>Backup-Zeit (Berlin)
             <input id="backup-time" name="backup_time" type="time" required>
           </label>
           <label>Tägliche Backups
@@ -87,7 +87,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Typ</th><th>Datenbank</th><th>Datei</th><th>Prüfsumme</th><th>Erstellt (UTC)</th><th>Größe</th><th>Aktion</th></tr></thead>
+          <thead><tr><th>Typ</th><th>Datenbank</th><th>Datei</th><th>Prüfsumme</th><th>Erstellt (Berlin)</th><th>Größe</th><th>Aktion</th></tr></thead>
           <tbody id="backup-list"><tr><td colspan="7">Keine Daten</td></tr></tbody>
         </table>
       </div>

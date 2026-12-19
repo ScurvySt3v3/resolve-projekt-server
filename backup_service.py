@@ -3,6 +3,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -122,7 +123,7 @@ def run_scheduled_backups(now=None):
                 return
             for database in databases:
                 _run_one_backup("daily", database["name"], now=now)
-                if now.day == 1:
+                if now.astimezone(ZoneInfo("Europe/Berlin")).day == 1:
                     _run_one_backup("monthly", database["name"], now=now)
             settings = load_settings()
             prune_backups(settings["daily_retention"], settings["monthly_retention"])
@@ -170,12 +171,12 @@ def main():
     initial_settings = load_settings()
     hour, minute = (int(part) for part in initial_settings["backup_time"].split(":"))
     scheduler = BlockingScheduler(
-        timezone="UTC",
+        timezone="Europe/Berlin",
         executors={"default": {"type": "threadpool", "max_workers": 1}},
     )
     scheduler.add_job(
         run_scheduled_backups,
-        CronTrigger(hour=hour, minute=minute, timezone="UTC"),
+        CronTrigger(hour=hour, minute=minute, timezone="Europe/Berlin"),
         id="database-backups",
         replace_existing=True,
     )
@@ -195,7 +196,7 @@ def main():
     )
     refresh_schedule.scheduler = scheduler
     refresh_schedule.last_modified = CONFIG_PATH.stat().st_mtime_ns if CONFIG_PATH.exists() else None
-    logger.info("Backup scheduler started for %02d:%02d UTC", hour, minute)
+    logger.info("Backup scheduler started for %02d:%02d Europe/Berlin", hour, minute)
     scheduler.start()
 
 
@@ -209,10 +210,10 @@ def refresh_schedule():
         hour, minute = (int(part) for part in settings["backup_time"].split(":"))
         scheduler.reschedule_job(
             "database-backups",
-            trigger=CronTrigger(hour=hour, minute=minute, timezone="UTC"),
+            trigger=CronTrigger(hour=hour, minute=minute, timezone="Europe/Berlin"),
         )
         refresh_schedule.last_modified = modified
-        logger.info("Backup time updated to %02d:%02d UTC", hour, minute)
+        logger.info("Backup time updated to %02d:%02d Europe/Berlin", hour, minute)
     except (OSError, ValueError, KeyError, json.JSONDecodeError):
         logger.exception("Could not reload backup settings")
 
