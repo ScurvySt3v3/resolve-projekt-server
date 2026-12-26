@@ -4,7 +4,9 @@
 >
 > Dieses Projekt wurde vollständig von KI im Rahmen von Vibe Coding entwickelt. Es befindet sich noch in einer frühen Entwicklungsphase und ist nicht als produktionsreife Software zu verstehen.
 
-Ein schlanker PostgreSQL-18-Project-Server mit Webverwaltung und einem separaten Backup-Dienst.
+Ein schlanker PostgreSQL-18-Project-Server mit Webverwaltung und einem separaten Backup-Dienst. Ein unabhängiges Projekt, kein offizielles Produkt von Blackmagic Design.
+
+**Sicherheit:** Die mitgelieferten Standardzugangsdaten sind ausschließlich für die Ersteinrichtung gedacht. Setze vor dem Einsatz ein individuelles, starkes Datenbankpasswort und gib Datenbank und Dashboard nicht direkt ins Internet frei.
 
 ## Start mit Docker Compose
 
@@ -49,4 +51,19 @@ Die Backup-Zeit gilt in der Zeitzone Europe/Berlin und folgt der Sommer- und Win
 
 ## GitHub Actions und Container-Registry
 
-`.github/workflows/docker-publish.yml` prüft Git-Historie und Quellcode mit Gitleaks und baut, scannt und veröffentlicht nur geprüfte AMD64- und ARM64-Images privat nach GHCR. Veröffentlichung erfordert das standardmäßige `GITHUB_TOKEN` mit `packages: write`.
+`.github/workflows/docker-publish.yml` prüft Git-Historie und Quellcode mit Gitleaks und baut, scannt und veröffentlicht nur geprüfte AMD64- und ARM64-Images privat nach GHCR. Veröffentlichung erfordert das standardmäßige `GITHUB_TOKEN` mit `packages: write`. Das öffentliche Quellcode-Repository und die private Container-Registry haben getrennte Sichtbarkeitseinstellungen. Ohne Registry-Zugang lässt sich das Image wie oben beschrieben aus dem Quellcode lokal bauen.
+
+## Lizenz und Drittanbieter
+
+Der eigene Projektcode steht unter der [MIT-Lizenz](LICENSE). Unveränderte Drittanbieter-Komponenten behalten ihre jeweiligen Lizenzen. Die Hauptabhängigkeiten sind:
+
+| Komponente | Lizenz |
+| --- | --- |
+| [PostgreSQL](https://www.postgresql.org/about/licence/) | PostgreSQL License |
+| [Python](https://docs.python.org/3/license.html) | PSF License und weitere Hinweise der Python-Distribution |
+| [Flask](https://github.com/pallets/flask/blob/main/LICENSE.txt), [Werkzeug](https://github.com/pallets/werkzeug/blob/main/LICENSE.txt), [Jinja](https://github.com/pallets/jinja/blob/main/LICENSE.txt) | BSD-3-Clause |
+| [APScheduler](https://github.com/agronholm/apscheduler/blob/master/LICENSE.txt), [Gunicorn](https://github.com/benoitc/gunicorn/blob/master/LICENSE) | MIT |
+| [Psycopg 3](https://github.com/psycopg/psycopg/blob/master/LICENSE.txt) | LGPL-3.0 |
+| [Debian](https://www.debian.org/legal/licenses/) und [util-linux](https://github.com/util-linux/util-linux/blob/master/README.licensing) | Verschiedene freie Lizenzen, u. a. GPL, LGPL und BSD |
+
+Die aufgelisteten Laufzeitkomponenten werden über das PostgreSQL-Basisimage und den Debian-Paketmanager bezogen. Für sämtliche enthaltenen Pakete gelten die jeweiligen Lizenz- und Urheberrechtshinweise; die MIT-Lizenz dieses Projekts ersetzt sie nicht. DaVinci Resolve selbst ist nicht Bestandteil dieses Projekts oder seines Container-Images.
