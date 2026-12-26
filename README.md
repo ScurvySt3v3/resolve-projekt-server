@@ -1,5 +1,9 @@
 # DaVinci Resolve Project Server
 
+> **Status: Frühe Alpha-Version**
+>
+> Dieses Projekt wurde vollständig von KI im Rahmen von Vibe Coding entwickelt. Es befindet sich noch in einer frühen Entwicklungsphase und ist nicht als produktionsreife Software zu verstehen.
+
 Ein schlanker PostgreSQL-18-Project-Server mit Webverwaltung und einem separaten Backup-Dienst.
 
 ## Start mit Docker Compose
