@@ -51,7 +51,7 @@ class BackupRetryTests(unittest.TestCase):
         ) as backup_database:
             backup_service.run_due_retries(now=now)
 
-        backup_database.assert_called_once_with("daily", "ResolveLibrary")
+        backup_database.assert_called_once_with("daily", "ResolveLibrary", sql_dump=False)
         self.assertEqual(backup_service.pending_retries(), [])
 
     def test_still_locked_retry_is_deferred_again_without_busy_loop(self):

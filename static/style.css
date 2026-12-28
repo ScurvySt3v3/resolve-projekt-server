@@ -89,6 +89,8 @@ input {
   padding: 10px 12px;
   font: inherit;
 }
+.sql-option { display: flex; align-items: center; }
+.sql-option input { width: 18px; min-height: 18px; }
 input:focus { outline: 2px solid var(--blue); border-color: transparent; }
 .backup-card { margin-top: 16px; }
 .restore-status {

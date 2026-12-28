@@ -121,7 +121,7 @@ def list_databases():
     return databases
 
 
-def backup_database(kind, database):
+def backup_database(kind, database, *, sql_dump=False):
     if kind not in KIND_DIRS:
         raise ValueError("Invalid backup type")
     if not database or "\x00" in database:
@@ -147,14 +147,15 @@ def backup_database(kind, database):
         if custom.returncode:
             raise RuntimeError(custom.stderr.strip() or f"Custom dump failed for {database}")
 
-        plain = subprocess.run(
-            ["pg_dump", "--format=plain", "--no-owner", "--file", str(temp_sql)],
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        if plain.returncode:
-            raise RuntimeError(plain.stderr.strip() or f"SQL dump failed for {database}")
+        if sql_dump:
+            plain = subprocess.run(
+                ["pg_dump", "--format=plain", "--no-owner", "--file", str(temp_sql)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if plain.returncode:
+                raise RuntimeError(plain.stderr.strip() or f"SQL dump failed for {database}")
 
         for suffix in range(1_000_000):
             unique_name = filename if suffix == 0 else f"{filename}-{suffix:06d}"
@@ -175,20 +176,22 @@ def backup_database(kind, database):
             except FileExistsError:
                 continue
             created_files.append(resolve_file)
-            try:
-                os.link(temp_sql, sql_file)
-            except FileExistsError:
-                resolve_file.unlink()
-                created_files.remove(resolve_file)
-                continue
-            created_files.append(sql_file)
+            if sql_dump:
+                try:
+                    os.link(temp_sql, sql_file)
+                except FileExistsError:
+                    resolve_file.unlink()
+                    created_files.remove(resolve_file)
+                    continue
+                created_files.append(sql_file)
             break
         else:
             raise FileExistsError("Could not allocate a unique backup filename")
         temp_resolve.unlink()
-        temp_sql.unlink()
         created_checksums.append(_write_checksum(resolve_file))
-        created_checksums.append(_write_checksum(sql_file))
+        if sql_dump:
+            temp_sql.unlink()
+            created_checksums.append(_write_checksum(sql_file))
         return resolve_file
     except Exception:
         temp_resolve.unlink(missing_ok=True)
@@ -198,7 +201,7 @@ def backup_database(kind, database):
         raise
 
 
-def backup_all_databases(kind):
+def backup_all_databases(kind, *, sql_dump=False):
     databases = list_databases()
     if not databases:
         raise RuntimeError("Es wurden keine Resolve-Datenbanken gefunden.")
@@ -206,7 +209,7 @@ def backup_all_databases(kind):
     failures = []
     for database in databases:
         try:
-            created.append(backup_database(kind, database["name"]))
+            created.append(backup_database(kind, database["name"], sql_dump=sql_dump))
         except Exception as exc:
             failures.append(f"{database['name']}: {exc}")
     if failures:

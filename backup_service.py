@@ -27,12 +27,14 @@ logger = logging.getLogger("backup-service")
 def load_settings():
     if not CONFIG_PATH.exists():
         return {
+            "sql_dump": False,
             "backup_time": os.environ.get("BACKUP_TIME", "02:00"),
             "daily_retention": int(os.environ.get("DAILY_RETENTION", "30")),
             "monthly_retention": int(os.environ.get("MONTHLY_RETENTION", "12")),
         }
     data = json.loads(CONFIG_PATH.read_text())
     return {
+        "sql_dump": data.get("sql_dump") is True,
         "backup_time": data["backup_time"],
         "daily_retention": int(data["daily_retention"]),
         "monthly_retention": int(data["monthly_retention"]),
@@ -93,7 +95,7 @@ def cancel_retry(kind, database):
 
 def _run_one_backup(kind, database, now=None):
     try:
-        backup_database(kind, database)
+        backup_database(kind, database, sql_dump=load_settings()["sql_dump"])
     except Exception as exc:
         if is_transient_backup_error(exc):
             next_attempt = schedule_retry(kind, database, now=now)
@@ -145,7 +147,7 @@ def run_due_retries(now=None):
     for key, item in due:
         try:
             with backup_lock():
-                backup_database(item["type"], item["database"])
+                backup_database(item["type"], item["database"], sql_dump=load_settings()["sql_dump"])
         except BlockingIOError:
             item["next_attempt"] = (now + RETRY_DELAY).isoformat(timespec="seconds")
             logger.info("Retry deferred for %s because another backup or restore is running", item["database"])

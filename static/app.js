@@ -123,6 +123,7 @@ async function loadStatus() {
     $("next-retries").textContent = data.schedule.retries.length
       ? data.schedule.retries.map((retry) => `${retry.database}: ${formatDate(retry.next_attempt)}`).join("; ")
       : "Keine";
+    $("sql-dump").checked = data.settings.sql_dump;
     $("backup-time").value = data.settings.backup_time;
     $("daily-retention").value = data.settings.daily_retention;
     $("monthly-retention").value = data.settings.monthly_retention;
@@ -335,6 +336,7 @@ $("settings-form").addEventListener("submit", async (event) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        sql_dump: $("sql-dump").checked,
         backup_time: $("backup-time").value,
         daily_retention: Number($("daily-retention").value),
         monthly_retention: Number($("monthly-retention").value),

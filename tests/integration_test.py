@@ -48,7 +48,7 @@ def run(image):
             "--entrypoint", "sh", "postgres:18", "-c",
             "printf '%s' "
             "'{\"backup_time\":\"02:00\",\"daily_retention\":1,"
-            "\"monthly_retention\":1}' > /config/settings.json",
+            "\"monthly_retention\":1,\"sql_dump\":true}' > /config/settings.json",
         )
 
         docker(

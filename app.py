@@ -59,12 +59,14 @@ BACKUP_RETRIES_PATH = Path("/config/backup_retries.json")
 def load_settings():
     if not CONFIG_PATH.exists():
         return {
+            "sql_dump": False,
             "backup_time": os.environ.get("BACKUP_TIME", "02:00"),
             "daily_retention": int(os.environ.get("DAILY_RETENTION", "30")),
             "monthly_retention": int(os.environ.get("MONTHLY_RETENTION", "12")),
         }
     data = json.loads(CONFIG_PATH.read_text())
     return {
+        "sql_dump": data.get("sql_dump") is True,
         "backup_time": data["backup_time"],
         "daily_retention": int(data["daily_retention"]),
         "monthly_retention": int(data["monthly_retention"]),
@@ -254,6 +256,7 @@ def api_settings():
         return jsonify({"error": "Ungültige Einstellungen"}), 400
 
     settings = {
+        "sql_dump": data.get("sql_dump") is True,
         "backup_time": f"{hour:02d}:{minute:02d}",
         "daily_retention": daily_retention,
         "monthly_retention": monthly_retention,
@@ -272,7 +275,7 @@ def api_create_backup():
         return jsonify({"error": "unauthorized"}), 401
     try:
         with backup_lock():
-            created = backup_all_databases("manual")
+            created = backup_all_databases("manual", sql_dump=load_settings()["sql_dump"])
         return jsonify({"ok": True, "count": len(created), "names": [path.name for path in created]})
     except BlockingIOError:
         return jsonify({"error": "Ein Backup läuft bereits."}), 409

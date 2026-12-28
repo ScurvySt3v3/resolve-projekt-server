@@ -29,7 +29,7 @@ class BackupTests(unittest.TestCase):
                 return type("Result", (), {"returncode": 0, "stderr": ""})()
 
             run.side_effect = create_output
-            result = backup.backup_database("daily", "Resolve Project")
+            result = backup.backup_database("daily", "Resolve Project", sql_dump=True)
 
         self.assertTrue(result.is_file())
         self.assertRegex(
@@ -78,7 +78,10 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(first.name, "manual-synology_test-20261219-150805.resolve")
         self.assertEqual(second.name, "manual-synology_test-20261219-150805-000001.resolve")
         self.assertEqual(first.read_text(), "dump-1")
-        self.assertEqual(second.read_text(), "dump-3")
+        self.assertEqual(second.read_text(), "dump-2")
+        self.assertEqual(invocation, 2)
+        self.assertEqual(backup.verify_checksum(first), "verified")
+        self.assertFalse(list(first.parent.glob("*.sql*")))
         self.assertEqual(backup._backup_info(first), ("manual", "synology/test"))
         self.assertEqual(backup._backup_info(second), ("manual", "synology/test"))
         self.assertEqual(backup.find_backup_file(first.name), first)
